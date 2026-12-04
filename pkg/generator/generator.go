@@ -12,11 +12,14 @@ import (
 )
 
 type InitResult struct {
-	GeneratedFiles []string `json:"generated_files"`
-	UpdatedFiles   []string `json:"updated_files"`
-	SkippedFiles   []string `json:"skipped_files"`
-	InstalledSkill []string `json:"installed_skills"`
-	PortableConfig bool     `json:"portable_config"`
+	GeneratedFiles           []string `json:"generated_files"`
+	UpdatedFiles             []string `json:"updated_files"`
+	SkippedFiles             []string `json:"skipped_files"`
+	InstalledSkill           []string `json:"installed_skills"`
+	PortableConfig           bool     `json:"portable_config"`
+	RepositoryRoot           string   `json:"repository_root,omitempty"`
+	RepositoryRootConfigured bool     `json:"repository_root_configured"`
+	RepositoryRootInUse      bool     `json:"repository_root_in_use"`
 }
 
 const serverKey = "go-boost"
@@ -38,16 +41,31 @@ func GenerateProjectArtifacts(rootDir string, binaryPath string) (*InitResult, e
 	invocation := ResolveMCPInvocation(rootDir, binaryPath)
 	result.PortableConfig = invocation.Portable
 
-	if err := mergeMCPConfig(filepath.Join(rootDir, ".mcp.json"), "mcpServers", invocation, result); err != nil {
+	if err := writeMCPConfigs(rootDir, invocation, result); err != nil {
 		return nil, err
 	}
-	if err := mergeMCPConfig(filepath.Join(rootDir, ".cursor", "mcp.json"), "mcpServers", invocation, result); err != nil {
+
+	if repositoryRoot, moduleRel := enclosingRepository(rootDir); repositoryRoot != "" {
+		result.RepositoryRoot = repositoryRoot
+		if rootInvocation, ok := invocation.fromRepositoryRoot(moduleRel); ok {
+			if repositoryRootServesAnotherModule(repositoryRoot, rootInvocation) {
+				result.RepositoryRootInUse = true
+			} else {
+				if err := writeMCPConfigs(repositoryRoot, rootInvocation, result); err != nil {
+					return nil, err
+				}
+				result.RepositoryRootConfigured = true
+			}
+		}
+	}
+
+	if err := writeManagedBlock(filepath.Join(rootDir, "AGENTS.md"), GenerateAgentsMD(stack), guidelineBeginMarker, guidelineEndMarker, result); err != nil {
 		return nil, err
 	}
-	if err := mergeMCPConfig(filepath.Join(rootDir, ".vscode", "mcp.json"), "servers", invocation, result); err != nil {
+	if err := writeManagedBlock(filepath.Join(rootDir, "CLAUDE.md"), GenerateClaudeMD(stack), guidelineBeginMarker, guidelineEndMarker, result); err != nil {
 		return nil, err
 	}
-	if err := mergeMCPConfig(filepath.Join(rootDir, ".gemini", "settings.json"), "mcpServers", invocation, result); err != nil {
+	if err := writeManagedBlock(filepath.Join(rootDir, ".cursorrules"), GenerateCursorRules(stack), rulesBeginMarker, rulesEndMarker, result); err != nil {
 		return nil, err
 	}
 
@@ -59,7 +77,160 @@ func GenerateProjectArtifacts(rootDir string, binaryPath string) (*InitResult, e
 		return nil, err
 	}
 
+	makefilePath := filepath.Join(rootDir, "Makefile")
+	if _, err := os.Stat(makefilePath); os.IsNotExist(err) {
+		if err := writeFileIfChanged(makefilePath, generateMakefile(detectMainPackage(rootDir), invocation.makefileCommand()), result); err != nil {
+			return nil, err
+		}
+	} else {
+		result.SkippedFiles = append(result.SkippedFiles, relative(rootDir, makefilePath))
+	}
+
 	return result, nil
+}
+
+func detectMainPackage(rootDir string) string {
+	cmdDir := filepath.Join(rootDir, "cmd")
+	if entries, err := os.ReadDir(cmdDir); err == nil {
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			if e.IsDir() {
+				names = append(names, e.Name())
+			}
+		}
+		sort.Strings(names)
+		if len(names) > 0 {
+			return "./cmd/" + names[0]
+		}
+	}
+	return "."
+}
+
+func writeManagedBlock(path, content, beginMarker, endMarker string, result *InitResult) error {
+	existing, err := os.ReadFile(path)
+	if err != nil {
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			return err
+		}
+		record(result, path, false)
+		return nil
+	}
+
+	current := string(existing)
+
+	var merged string
+	if start, end, found := managedBlockBounds(current, beginMarker, endMarker); found {
+		merged = current[:start] + strings.TrimSuffix(content, "\n") + current[end:]
+	} else {
+		merged = strings.TrimRight(current, "\n") + "\n\n" + content
+	}
+
+	if merged == current {
+		return nil
+	}
+	if err := os.WriteFile(path, []byte(merged), 0644); err != nil {
+		return err
+	}
+	record(result, path, true)
+	return nil
+}
+
+func managedBlockBounds(current, beginMarker, endMarker string) (int, int, bool) {
+	start := strings.LastIndex(current, beginMarker)
+	for start >= 0 {
+		if offset := strings.Index(current[start:], endMarker); offset >= 0 {
+			return start, start + offset + len(endMarker), true
+		}
+		start = strings.LastIndex(current[:start], beginMarker)
+	}
+	return 0, 0, false
+}
+
+func relative(rootDir, path string) string {
+	if rel, err := filepath.Rel(rootDir, path); err == nil {
+		return rel
+	}
+	return path
+}
+
+type mcpConfigTarget struct {
+	path string
+	key  string
+}
+
+func mcpConfigTargets(dir string) []mcpConfigTarget {
+	return []mcpConfigTarget{
+		{filepath.Join(dir, ".mcp.json"), "mcpServers"},
+		{filepath.Join(dir, ".cursor", "mcp.json"), "mcpServers"},
+		{filepath.Join(dir, ".vscode", "mcp.json"), "servers"},
+		{filepath.Join(dir, ".gemini", "settings.json"), "mcpServers"},
+	}
+}
+
+func writeMCPConfigs(dir string, invocation MCPInvocation, result *InitResult) error {
+	for _, target := range mcpConfigTargets(dir) {
+		if err := mergeMCPConfig(target.path, target.key, invocation, result); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func repositoryRootServesAnotherModule(root string, invocation MCPInvocation) bool {
+	if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+		return true
+	}
+	want, err := json.Marshal(invocation.entry())
+	if err != nil {
+		return true
+	}
+	for _, target := range mcpConfigTargets(root) {
+		data, err := os.ReadFile(target.path)
+		if err != nil {
+			continue
+		}
+		config := map[string]any{}
+		if err := json.Unmarshal(data, &config); err != nil {
+			continue
+		}
+		servers, _ := config[target.key].(map[string]any)
+		existing, found := servers[serverKey]
+		if !found {
+			continue
+		}
+		got, err := json.Marshal(existing)
+		if err != nil || string(got) != string(want) {
+			return true
+		}
+	}
+	return false
+}
+
+func enclosingRepository(moduleDir string) (root string, moduleRel string) {
+	start, err := filepath.Abs(moduleDir)
+	if err != nil {
+		return "", ""
+	}
+	home, _ := os.UserHomeDir()
+
+	dir := start
+	for {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			if dir == start || (home != "" && dir == filepath.Clean(home)) {
+				return "", ""
+			}
+			rel, err := filepath.Rel(dir, start)
+			if err != nil {
+				return "", ""
+			}
+			return dir, filepath.ToSlash(rel)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", ""
+		}
+		dir = parent
+	}
 }
 
 func mergeMCPConfig(path, key string, invocation MCPInvocation, result *InitResult) error {
@@ -102,10 +273,12 @@ func mergeMCPConfig(path, key string, invocation MCPInvocation, result *InitResu
 
 func installSkills(rootDir string, stack *detector.ProjectStack, result *InitResult) error {
 	skills := map[string]string{}
+	references := map[string]map[string]string{}
 	order := []string{}
 
 	for _, skill := range SkillsFor(stack) {
 		skills[skill.Name] = skill.Render()
+		references[skill.Name] = skill.References
 		order = append(order, skill.Name)
 	}
 
@@ -118,17 +291,27 @@ func installSkills(rootDir string, stack *detector.ProjectStack, result *InitRes
 			order = append(order, name)
 		}
 		skills[name] = body
+		delete(references, name)
 	}
 	sort.Strings(order)
 
 	for _, name := range order {
-		target := filepath.Join(rootDir, ".claude", "skills", name, "SKILL.md")
-		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		skillDir := filepath.Join(rootDir, ".claude", "skills", name)
+		if err := writeFileIfChanged(filepath.Join(skillDir, "SKILL.md"), skills[name], result); err != nil {
 			return err
 		}
-		if err := writeFileIfChanged(target, skills[name], result); err != nil {
-			return err
+
+		files := make([]string, 0, len(references[name]))
+		for file := range references[name] {
+			files = append(files, file)
 		}
+		sort.Strings(files)
+		for _, file := range files {
+			if err := writeFileIfChanged(filepath.Join(skillDir, "reference", file), references[name][file], result); err != nil {
+				return err
+			}
+		}
+
 		result.InstalledSkill = append(result.InstalledSkill, name)
 	}
 

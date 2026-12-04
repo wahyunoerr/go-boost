@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	Version = "2.4.2"
+	Version = "2.5.0"
 	Banner  = `
    ____ _       ____                  _   
   / ___/___    | __ )  ___   ___  ___| |_ 
@@ -115,7 +115,7 @@ USAGE:
 
 COMMANDS:
   run [cmd...]     Supervise command with live error interception & instant diagnostics
-  init, install    Initialize go-boost & MCP server config
+  init, install    Initialize go-boost, generate AI guidelines, skills & MCP config
   mcp              Run Model Context Protocol (MCP) server over stdio for AI agents
   status           Analyze current Go project and print stack diagnostics
   routes           Scan and list all detected HTTP routes from AST
@@ -128,7 +128,7 @@ COMMANDS:
   openapi          Generate OpenAPI 3.0 specification JSON from AST routes
   migrate          Generate SQL up/down migrations from schema-struct diffs
   deadcode         Detect unused structs, functions, or interfaces statically
-  update           Re-scan project and synchronize MCP configs & custom skills
+  update           Re-scan project and synchronize AI guidelines, skills & MCP configs
   version          Display go-boost version
   help             Show this help menu
 
@@ -179,11 +179,18 @@ func runMCPServer() int {
 }
 
 func runInit() int {
-	fmt.Print(Banner)
+	fs := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
+	_ = fs.Parse(os.Args[2:])
+
 	cwd, code := workingDir()
 	if code != exitOK {
 		return code
 	}
+	if _, err := os.Stat(filepath.Join(cwd, "go.mod")); err != nil {
+		return fail("No go.mod in %s. Run go-boost init inside your Go module, for example the folder that holds go.mod in a monorepo.", cwd)
+	}
+
+	fmt.Print(Banner)
 
 	d := detector.NewDetector(cwd)
 	stack, err := d.Detect()
@@ -231,17 +238,26 @@ func runInit() int {
 	if len(res.InstalledSkill) > 0 {
 		fmt.Printf("🧠 Skills installed into .claude/skills: %s\n", strings.Join(res.InstalledSkill, ", "))
 	}
+	if res.RepositoryRootConfigured {
+		fmt.Printf("🧭 Repository root %s also starts the server inside this module.\n", res.RepositoryRoot)
+	} else if res.RepositoryRootInUse {
+		fmt.Printf("🧭 Repository root %s already serves another Go module, so its configs were left as they are.\n", res.RepositoryRoot)
+	} else if res.RepositoryRoot != "" {
+		fmt.Printf("\n⚠️  This module sits inside the repository at %s.\n", res.RepositoryRoot)
+		fmt.Println("   Assistants opened at that root will not find go-boost. To configure the root as well,")
+		fmt.Println("   install go-boost as a module tool and run init again:")
+		fmt.Println("   go get -tool github.com/wahyunoerr/go-boost/v2/cmd/go-boost")
+	}
 
 	fmt.Println("\n🤖 Next Steps for AI Coding Assistants:")
-	fmt.Println("  - Cursor         : Automatic! .cursor/mcp.json is configured.")
-	fmt.Println("  - Claude Code    : Automatic! .mcp.json is configured.")
+	fmt.Println("  - Cursor         : Automatic! .cursor/mcp.json and .cursorrules are configured.")
+	fmt.Println("  - Claude Code    : Automatic! CLAUDE.md, .mcp.json and .claude/skills are configured.")
+	fmt.Println("  - Codex & others : AGENTS.md carries the same guidelines.")
 	fmt.Println("  - Antigravity    : In chat, run MCP tool 'app_info' to connect.")
 	fmt.Println("  - VS Code Copilot: Reload window; .vscode/mcp.json is configured.")
 	fmt.Println("\n🚀 Run 'go-boost status' anytime to inspect project health.")
 	fmt.Println("\n⭐ If go-boost accelerates your Go AI workflow, please star on GitHub:")
 	fmt.Println("   https://github.com/wahyunoerr/go-boost")
-	fmt.Println("\n🧠 Want autonomous multi-tool orchestration without prompt tuning? ($9.99):")
-	fmt.Println("   https://www.agensi.io/skills/go-boost")
 	return exitOK
 }
 
@@ -649,6 +665,9 @@ func runOpenAPI() int {
 }
 
 func runMigrate() int {
+	fs := flag.NewFlagSet("migrate", flag.ExitOnError)
+	_ = fs.Parse(os.Args[2:])
+
 	cwd, code := workingDir()
 	if code != exitOK {
 		return code
@@ -660,10 +679,7 @@ func runMigrate() int {
 		return exitOK
 	}
 
-	name := ""
-	if len(os.Args) >= 3 && !strings.HasPrefix(os.Args[2], "-") {
-		name = os.Args[2]
-	}
+	name := fs.Arg(0)
 
 	fmt.Println("🔄 Comparing database schema with Go struct models...")
 	files, err := database.GenerateMigrationScaffold(context.Background(), &conns.Connections[0], cwd, name)

@@ -9,7 +9,6 @@
 </p>
 
 <p align="center">
-  <a href="https://www.agensi.io/skills/go-boost"><img src="https://img.shields.io/badge/Agensi.io-Go--Boost%20Pro%20Skill-7C3AED?logo=sparkpost&logoColor=white" alt="Agensi.io Go-Boost Pro Skill"></a>
   <a href="https://github.com/wahyunoerr/go-boost/actions/workflows/ci.yml"><img src="https://github.com/wahyunoerr/go-boost/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://pkg.go.dev/github.com/wahyunoerr/go-boost/v2"><img src="https://pkg.go.dev/badge/github.com/wahyunoerr/go-boost/v2.svg" alt="Go Reference"></a>
   <a href="https://goreportcard.com/report/github.com/wahyunoerr/go-boost/v2"><img src="https://goreportcard.com/badge/github.com/wahyunoerr/go-boost/v2" alt="Go Report Card"></a>
@@ -37,8 +36,8 @@ go tool go-boost init
 > ⭐ **Support Open Source:** If `go-boost` accelerates your Go development workflow, please give it a star on GitHub to help other Go developers discover it!
 
 > [!TIP]
-> ### Go Boost Pro Agent Skill Suite ($9.99 on Agensi.io)
-> The open source binary gives you all 21 native MCP tools. For teams wanting autonomous multi tool agent orchestration without manual prompt tuning, the commercial **Go Boost Pro Agent Skill Suite** provides the verified `SKILL.md` orchestration protocol, Concurrency Audit Playbook, Live Database Migration Safety Playbook, and Hexagonal Refactoring Playbook. Available on **[Agensi.io (Go Boost)](https://www.agensi.io/skills/go-boost)**.
+> ### Everything is included
+> `go-boost init` sets up all 21 native MCP tools together with the AI guidelines (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`) and the bundled Agent Skills, including the `go-boost-pro` orchestration protocol and its reference playbooks. Every part of this repository is MIT licensed.
 
 ---
 
@@ -96,7 +95,7 @@ go tool go-boost init
 - **Interface Mock & Test Scaffolding**: Automatically generates thread-safe mock structs for Go interfaces.
 - **Static Security Auditing**: Identifies SQL injection, hardcoded secrets, and TLS hazards in Go source code.
 - **OpenAPI 3.0 Generation**: Scans AST route trees and DTO structs to generate OpenAPI specifications.
-- **Zero-Friction MCP & Skill Initializer**: Generates tailored `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, and `.gemini/settings.json`, and installs Agent Skills from `.ai/skills/*` into `.claude/skills/*`. Existing content you wrote is preserved.
+- **Zero-Friction MCP & Skill Initializer**: Generates tailored `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, `AGENTS.md`, `CLAUDE.md`, and `.cursorrules`, installs the bundled Agent Skills plus your own from `.ai/skills/*` into `.claude/skills/*`, and adds a `Makefile` when the project has none. Existing content you wrote is preserved.
 - **Layout-Aware, Not Layout-Imposing**: Reads the directory structure you already use, including non-standard names such as `controllers`, `services`, `storage`, and `models`, and records the real paths in the guidelines so the agent writes new code where your existing code lives.
 
 ---
@@ -284,7 +283,7 @@ sequenceDiagram
 Once `go-boost` is active, tools can be triggered through three different mechanisms:
 
 #### Method A: Autonomous Execution by AI Agent
-Installing the **Go-Boost Pro** Agent Skill (from [Agensi.io](https://www.agensi.io) or `.ai/skills/go-boost-pro/SKILL.md`) instructs the AI assistant to invoke tools autonomously:
+The bundled **go-boost-pro** Agent Skill, which `go-boost init` installs into `.claude/skills/go-boost-pro/`, instructs the AI assistant to invoke tools autonomously:
 
 - **At Session Start**: The AI calls `app_info` proactively to inspect your Go version, router, and ORM dependencies.
 - **When Reading or Writing Structs**: The AI calls `ast_inspect` to examine field names, types, and validation tags (`json`, `validate`, `gorm`), eliminating typos in DTOs.
@@ -517,7 +516,7 @@ sudo mv bin/go-boost /usr/local/bin/
 ### Pinning a specific version
 
 ```bash
-go get -tool github.com/wahyunoerr/go-boost/v2/cmd/go-boost@v2.0.0
+go get -tool github.com/wahyunoerr/go-boost/v2/cmd/go-boost@v2.4.2
 ```
 
 ### Verification
@@ -541,6 +540,14 @@ machines, in this order:
 `init` tells you which one it chose. If it falls back to an absolute path, add
 the tool directive and run `init` again to make the config shareable.
 
+When `go.mod` lives in a subfolder of a Git repository, for example `backend/`
+in a monorepo, assistants are usually opened at the repository root. With the
+`tool` directive, `init` also writes the same four configs at that root using
+`go -C backend tool go-boost mcp`, so the server always starts inside the
+module. The root is left as it is when it is a Go module itself or already
+starts the server for another module. Without the directive the root is left
+untouched and `init` prints the command that enables it.
+
 ---
 
 ## Quick Start
@@ -557,7 +564,9 @@ go tool go-boost init    # or: go-boost init
 This command inspects your codebase, detects frameworks and libraries, reads
 your actual directory structure, and creates:
 - MCP configurations: `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`
-- Agent Skills installed from `.ai/skills/` into the `.claude/skills/` directory
+- AI guidelines: `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, written inside a marked block so your own text stays untouched
+- Agent Skills in `.claude/skills/`: the bundled skills, including `go-boost-pro` with its reference playbooks, plus any of your own from `.ai/skills/`
+- A `Makefile` with `run`, `test`, `check`, `bench`, and `mcp` targets, only when the project has none
 
 `init` never discards work you did yourself. An existing `.mcp.json` keeps
 every other server you had configured. Re-running `init` is safe and idempotent.
@@ -722,7 +731,7 @@ go tool go-boost mock UserRepository > internal/domain/user_mock.go
 ```
 
 ### `go-boost init`
-Scans the project, generates MCP configurations (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`), and installs custom Agent Skills from `.ai/skills/`. Re-running it is safe: your own content is preserved.
+Scans the project, generates MCP configurations (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`), AI guidelines (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`), and a `Makefile` when the project has none, then installs the bundled Agent Skills plus your own from `.ai/skills/`. Re-running it is safe: your own content is preserved.
 
 ### `go-boost run [command...]`
 Supervises application or build execution with zero-latency streaming. Upon crash, compilation error, runtime panic, or port conflict, it immediately halts and displays an instant visual diagnostic box showing the exact file, line number, source code snippet with pointer arrow, root cause analysis, and actionable fix:
@@ -895,12 +904,12 @@ Stored in `AGENTS.md`, `CLAUDE.md`, and `.cursorrules`. Covers baseline rules:
 - Calling `app_info` and `ast_inspect` at the start of tasks.
 
 ### 2. Skills (Loaded On Demand)
-Official **Go Boost Pro** Agent Skills (`SKILL.md` 21 tool orchestration + Concurrency, Database Migration, and Hexagonal Architecture reference playbooks) for Claude Code, Cursor, Copilot, Antigravity, and 20+ coding agents are available exclusively on **[Agensi.io (Go Boost)](https://www.agensi.io/skills/go-boost)**.
+`go-boost init` installs these Agent Skills into `.claude/skills/`, and the assistant loads each one only when it is relevant: `go-error-handling`, `go-table-tests`, `go-concurrency-safety`, `go-clean-architecture` (Clean or Hexagonal Architecture projects only), and `go-boost-pro`, the orchestration protocol for all 21 tools with its concurrency, clean architecture, and security and schema reference playbooks.
 
-After purchasing from [Agensi.io](https://www.agensi.io/skills/go-boost), place the skill folder inside `.claude/skills/` (or `.ai/skills/` and run `go-boost init` / `go-boost update`).
+To add your own, place a skill folder at `.ai/skills/<name>/SKILL.md` and run `go-boost init` or `go-boost update`. A custom skill with the same name replaces the bundled `SKILL.md`; reference files ship only with the bundled skills.
 
 ---
 
 ## License
 
-The `go-boost` CLI and MCP server binary in this repository are licensed under the [MIT License](LICENSE). The **Go Boost Pro Agent Skill Suite** (`SKILL.md` orchestration protocol and architecture playbooks) is licensed separately as a commercial product on **[Agensi.io](https://www.agensi.io/skills/go-boost)**.
+Everything in this repository, including the CLI, the MCP server, the generated guidelines, and the bundled Agent Skills, is licensed under the [MIT License](LICENSE).
