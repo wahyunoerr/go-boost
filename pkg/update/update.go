@@ -168,11 +168,22 @@ func (c *Checker) save(status Status) error {
 		os.Remove(tmp.Name())
 		return fmt.Errorf("close update cache: %w", err)
 	}
-	if err := os.Rename(tmp.Name(), c.CachePath); err != nil {
+	if err := replaceFile(tmp.Name(), c.CachePath); err != nil {
 		os.Remove(tmp.Name())
 		return fmt.Errorf("replace update cache: %w", err)
 	}
 	return nil
+}
+
+func replaceFile(from, to string) error {
+	var err error
+	for attempt := 0; attempt < 5; attempt++ {
+		if err = os.Rename(from, to); err == nil {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return err
 }
 
 func goListCommand(ctx context.Context) *exec.Cmd {

@@ -120,17 +120,17 @@ func runInProcess(t *testing.T, args ...string) (int, string, string) {
 }
 
 func TestUpdateNoticeGoesToStderrOnly(t *testing.T) {
-	useUpdateCache(t, "v2.6.0")
+	useUpdateCache(t, "v99.0.0")
 	t.Chdir(t.TempDir())
 
 	code, stdout, stderr := runInProcess(t, "version")
 	if code != exitOK {
 		t.Fatalf("version exited %d", code)
 	}
-	if !strings.Contains(stderr, "v2.6.0") || !strings.Contains(stderr, "go-boost upgrade") {
-		t.Errorf("stderr does not announce v2.6.0 and how to upgrade:\n%s", stderr)
+	if !strings.Contains(stderr, "v99.0.0 is available") || !strings.Contains(stderr, "go-boost upgrade") {
+		t.Errorf("stderr does not announce v99.0.0 and how to upgrade:\n%s", stderr)
 	}
-	if strings.Contains(stdout, "v2.6.0") {
+	if strings.Contains(stdout, "is available") || strings.Contains(stdout, "v99.0.0") {
 		t.Errorf("the notice leaked into stdout, where JSON output and MCP traffic live:\n%s", stdout)
 	}
 }
@@ -264,7 +264,7 @@ func TestUpgradeReportsAFailedStep(t *testing.T) {
 }
 
 func TestAutoUpgradeOnlyReplacesAGoInstallBinaryWhenOptedIn(t *testing.T) {
-	useUpdateCache(t, "v2.6.0")
+	useUpdateCache(t, "v99.0.0")
 	runAs(t, "go-install")
 	calls, _ := recordExternal(t)
 

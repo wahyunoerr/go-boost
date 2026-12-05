@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	Version = "2.6.0"
+	Version = "2.6.1"
 	Banner  = `
    ____ _       ____                  _   
   / ___/___    | __ )  ___   ___  ___| |_ 
