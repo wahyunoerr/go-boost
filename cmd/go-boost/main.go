@@ -6,10 +6,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/build"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 
@@ -20,10 +23,11 @@ import (
 	"github.com/wahyunoerr/go-boost/v2/pkg/mcp"
 	"github.com/wahyunoerr/go-boost/v2/pkg/runner"
 	"github.com/wahyunoerr/go-boost/v2/pkg/security"
+	"github.com/wahyunoerr/go-boost/v2/pkg/update"
 )
 
 const (
-	Version = "2.5.1"
+	Version = "2.6.0"
 	Banner  = `
    ____ _       ____                  _   
   / ___/___    | __ )  ___   ___  ___| |_ 
@@ -50,7 +54,15 @@ func run() int {
 		return exitOK
 	}
 
-	switch os.Args[1] {
+	code := dispatch(os.Args[1])
+	if announcesUpdates(os.Args[1]) {
+		announceUpdate()
+	}
+	return code
+}
+
+func dispatch(command string) int {
+	switch command {
 	case "run":
 		return runSupervisedApp()
 	case "mcp":
@@ -81,6 +93,8 @@ func run() int {
 		return runDeadCode()
 	case "update":
 		return runInit()
+	case "upgrade":
+		return runUpgrade()
 	case "version", "-v", "--version":
 		fmt.Printf("go-boost v%s\n", Version)
 		return exitOK
@@ -97,6 +111,211 @@ func run() int {
 func fail(format string, args ...any) int {
 	fmt.Fprintf(os.Stderr, format+"\n", args...)
 	return exitError
+}
+
+var currentRelease = func() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok || !update.IsRelease(info.Main.Version) {
+		return ""
+	}
+	return info.Main.Version
+}
+
+var runExternal = func(dir string, out io.Writer, args ...string) error {
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	cmd.Stdout = out
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+func announcesUpdates(command string) bool {
+	switch command {
+	case "mcp", "run", "upgrade":
+		return false
+	}
+	return true
+}
+
+var executablePath = os.Executable
+
+func goEnvSetting(key string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	path := os.Getenv("GOENV")
+	if path == "" {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return ""
+		}
+		path = filepath.Join(dir, "go", "env")
+	}
+	if path == "off" {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if name, value, found := strings.Cut(strings.TrimSpace(line), "="); found && name == key {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func goInstallDirs() []string {
+	var dirs []string
+	if gobin := goEnvSetting("GOBIN"); gobin != "" {
+		dirs = append(dirs, gobin)
+	}
+	gopath := goEnvSetting("GOPATH")
+	if gopath == "" {
+		gopath = build.Default.GOPATH
+	}
+	for _, entry := range filepath.SplitList(gopath) {
+		if entry != "" {
+			dirs = append(dirs, filepath.Join(entry, "bin"))
+		}
+	}
+	return dirs
+}
+
+func resolvedDir(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return filepath.Clean(path)
+}
+
+func installedWithGoInstall() bool {
+	exe, err := executablePath()
+	if err != nil {
+		return false
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	dir := resolvedDir(filepath.Dir(exe))
+	for _, bin := range goInstallDirs() {
+		if resolvedDir(bin) == dir {
+			return true
+		}
+	}
+	return false
+}
+
+func moduleRoot(dir string) string {
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+func installedAsModuleTool(cwd string) (string, bool) {
+	root := moduleRoot(cwd)
+	if root == "" || installedWithGoInstall() {
+		return root, false
+	}
+	return root, generator.HasToolDirective(root)
+}
+
+func upgradeHint(viaTool bool) string {
+	if viaTool {
+		return "go tool go-boost upgrade"
+	}
+	return "go-boost upgrade"
+}
+
+func announceUpdate() {
+	current := currentRelease()
+	if current == "" || !update.Enabled(os.Getenv) {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), update.CheckTimeout)
+	defer cancel()
+	status := update.NewChecker(current).Refresh(ctx)
+	if !update.Newer(status.Latest, current) {
+		return
+	}
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = "."
+	}
+	_, viaTool := installedAsModuleTool(cwd)
+
+	if os.Getenv("GO_BOOST_AUTO_UPGRADE") == "1" && installedWithGoInstall() {
+		fmt.Fprintf(os.Stderr, "\n⬆️  Upgrading go-boost %s to %s (GO_BOOST_AUTO_UPGRADE=1)\n", current, status.Latest)
+		if err := runExternal(cwd, os.Stderr, "install", update.ToolPath+"@latest"); err != nil {
+			fmt.Fprintf(os.Stderr, "go-boost auto-upgrade failed: %v\n", err)
+		}
+		return
+	}
+	fmt.Fprintf(os.Stderr, "\n⬆️  go-boost %s is available (you have %s). Upgrade with: %s\n", status.Latest, current, upgradeHint(viaTool))
+}
+
+func updateNoticeFor(cwd string) func() *mcp.UpdateNotice {
+	return func() *mcp.UpdateNotice {
+		current := currentRelease()
+		if current == "" || !update.Enabled(os.Getenv) {
+			return nil
+		}
+		latest, ok := update.NewChecker(current).Available()
+		if !ok {
+			return nil
+		}
+		_, viaTool := installedAsModuleTool(cwd)
+		return &mcp.UpdateNotice{Current: current, Latest: latest, Upgrade: upgradeHint(viaTool)}
+	}
+}
+
+func refreshUpdateStatus(ctx context.Context) {
+	current := currentRelease()
+	if current == "" || !update.Enabled(os.Getenv) {
+		return
+	}
+	go func() {
+		checkCtx, cancel := context.WithTimeout(ctx, update.CheckTimeout)
+		defer cancel()
+		update.NewChecker(current).Refresh(checkCtx)
+	}()
+}
+
+func runUpgrade() int {
+	fs := flag.NewFlagSet("upgrade", flag.ExitOnError)
+	_ = fs.Parse(os.Args[2:])
+
+	cwd, code := workingDir()
+	if code != exitOK {
+		return code
+	}
+	root, viaTool := installedAsModuleTool(cwd)
+	dir := cwd
+	if root != "" {
+		dir = root
+	}
+
+	for _, step := range update.UpgradeSteps(viaTool, root != "") {
+		if step[0] != "go" {
+			return fail("refusing to run %q: upgrade only runs the go command", step[0])
+		}
+		fmt.Printf("$ %s\n", strings.Join(step, " "))
+		if err := runExternal(dir, os.Stdout, step[1:]...); err != nil {
+			return fail("%s failed: %v", strings.Join(step, " "), err)
+		}
+	}
+	fmt.Println("✨ go-boost is up to date.")
+	return exitOK
 }
 
 func workingDir() (string, int) {
@@ -129,6 +348,7 @@ COMMANDS:
   migrate          Generate SQL up/down migrations from schema-struct diffs
   deadcode         Detect unused structs, functions, or interfaces statically
   update           Re-scan project and synchronize AI guidelines, skills & MCP configs
+  upgrade          Install the latest go-boost release, then run update
   version          Display go-boost version
   help             Show this help menu
 
@@ -163,6 +383,7 @@ func runMCPServer() int {
 	srv := mcp.NewServer("go-boost", Version,
 		mcp.WithInstructions("go-boost provides native MCP tools, prompts, and dynamic resources to accelerate Go development, static AST inspection, database schema exploration, and runtime diagnostics."),
 		mcp.WithCompletionSource(mcp.NewCompletionSource(cwd)),
+		mcp.WithUpdateNotice(updateNoticeFor(cwd)),
 	)
 
 	mcp.RegisterAllTools(srv, cwd)
@@ -171,6 +392,7 @@ func runMCPServer() int {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	refreshUpdateStatus(ctx)
 
 	if err := srv.Serve(ctx); err != nil {
 		srv.Log("Server terminated: %v", err)

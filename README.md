@@ -549,6 +549,28 @@ module. The root is left as it is when it is a Go module itself or already
 starts the server for another module. Without the directive the root is left
 untouched and `init` prints the command that enables it.
 
+### Staying up to date
+
+Release builds of go-boost check for a newer release at most once a day. The check runs
+`go list -m github.com/wahyunoerr/go-boost/v2@latest`, so it uses your own `GOPROXY`,
+`GOPRIVATE`, and `GONOSUMDB` settings, gives up after about 3 seconds, and stores the answer in
+your user cache directory (`go-boost/update.json`). When a newer release exists:
+
+- CLI commands print a short notice on stderr, never on stdout, so JSON output stays clean.
+- The MCP server keeps stdout for JSON-RPC only and reports the new release through the
+  `go_boost_update` field of `app_info`, so your assistant can tell you.
+- `go-boost upgrade` (or `go tool go-boost upgrade`) installs it and, inside a Go module,
+  refreshes your guidelines and skills.
+
+Your `go.mod` only changes when you run `upgrade` yourself. To control the check:
+
+| Variable | Effect |
+| :--- | :--- |
+| `GO_BOOST_NO_UPDATE_CHECK=1` | Never check for updates |
+| `CI=true` | Skipped automatically in CI |
+| `GOPROXY=off` in the environment | Skipped, since no proxy may be contacted |
+| `GO_BOOST_AUTO_UPGRADE=1` | Upgrade automatically, only for binaries installed with `go install` |
+
 ---
 
 ## Quick Start
@@ -733,6 +755,9 @@ go tool go-boost mock UserRepository > internal/domain/user_mock.go
 
 ### `go-boost init`
 Scans the project, generates MCP configurations (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`), AI guidelines (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`), and a `Makefile` when the project has none, then installs the bundled Agent Skills plus your own from `.ai/skills/`. Re-running it is safe: your own content is preserved.
+
+### `go-boost upgrade`
+Installs the latest release the same way go-boost was installed, then, inside a Go module, runs `update` from the module root so guidelines and skills match the new version. A binary in `GOBIN` or `GOPATH/bin` upgrades itself; otherwise a module whose `go.mod` has the `tool` directive is upgraded. In a project with the `tool` directive it runs `go get -tool github.com/wahyunoerr/go-boost/v2/cmd/go-boost@latest` and `go tool go-boost update`; otherwise it runs `go install github.com/wahyunoerr/go-boost/v2/cmd/go-boost@latest` and then `update` from that release through `go run`.
 
 ### `go-boost run [command...]`
 Supervises application or build execution with zero-latency streaming. Upon crash, compilation error, runtime panic, or port conflict, it immediately halts and displays an instant visual diagnostic box showing the exact file, line number, source code snippet with pointer arrow, root cause analysis, and actionable fix:

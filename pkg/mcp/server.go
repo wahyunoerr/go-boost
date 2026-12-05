@@ -59,6 +59,19 @@ type Server struct {
 	wg         sync.WaitGroup
 
 	completionSource CompletionSource
+	updateNotice     func() *UpdateNotice
+}
+
+type UpdateNotice struct {
+	Current string `json:"current"`
+	Latest  string `json:"latest"`
+	Upgrade string `json:"upgrade"`
+}
+
+func WithUpdateNotice(notice func() *UpdateNotice) Option {
+	return func(s *Server) {
+		s.updateNotice = notice
+	}
 }
 
 // CompletionSource supplies argument suggestions drawn from the project itself

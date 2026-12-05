@@ -98,6 +98,42 @@ func TestEveryRegisteredToolHasAUsableSchema(t *testing.T) {
 	}
 }
 
+func TestAppInfoReportsAnAvailableUpdate(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/app\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatalf("write go.mod: %v", err)
+	}
+	srv := NewServer("test", "0.0.0", WithUpdateNotice(func() *UpdateNotice {
+		return &UpdateNotice{Current: "v2.5.1", Latest: "v2.6.0", Upgrade: "go-boost upgrade"}
+	}))
+	RegisterAllTools(srv, dir)
+
+	var info map[string]any
+	if err := json.Unmarshal([]byte(toolText(t, callTool(t, srv, "app_info", nil))), &info); err != nil {
+		t.Fatalf("app_info did not return JSON: %v", err)
+	}
+
+	notice, _ := info["go_boost_update"].(map[string]any)
+	if notice["latest"] != "v2.6.0" || notice["current"] != "v2.5.1" || notice["upgrade"] != "go-boost upgrade" {
+		t.Errorf("go_boost_update = %v, want the available release and how to upgrade", info["go_boost_update"])
+	}
+	if info["module_name"] != "example.com/app" {
+		t.Errorf("adding the update notice dropped the stack fields: module_name = %v", info["module_name"])
+	}
+}
+
+func TestAppInfoOmitsTheUpdateWhenNoneIsAvailable(t *testing.T) {
+	srv, _ := newToolServer(t, map[string]string{})
+
+	var info map[string]any
+	if err := json.Unmarshal([]byte(toolText(t, callTool(t, srv, "app_info", nil))), &info); err != nil {
+		t.Fatalf("app_info did not return JSON: %v", err)
+	}
+	if _, found := info["go_boost_update"]; found {
+		t.Errorf("app_info reported an update without one: %v", info["go_boost_update"])
+	}
+}
+
 func TestAppInfoReportsStackAndCapabilities(t *testing.T) {
 	srv, _ := newToolServer(t, map[string]string{
 		"go.mod": "module example.com/shop\n\ngo 1.22\n\nrequire github.com/gin-gonic/gin v1.10.0\n",

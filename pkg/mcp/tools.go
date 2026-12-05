@@ -170,7 +170,14 @@ func RegisterAllTools(s *Server, rootDir string) {
 		if err != nil {
 			return nil, err
 		}
-		data, _ := json.MarshalIndent(stack, "", "  ")
+		var notice *UpdateNotice
+		if s.updateNotice != nil {
+			notice = s.updateNotice()
+		}
+		data, _ := json.MarshalIndent(struct {
+			*detector.ProjectStack
+			GoBoostUpdate *UpdateNotice `json:"go_boost_update,omitempty"`
+		}{stack, notice}, "", "  ")
 		return &CallToolResult{
 			Content: []Content{NewTextContent(string(data))},
 		}, nil

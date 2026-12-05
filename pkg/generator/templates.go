@@ -286,7 +286,7 @@ func (m MCPInvocation) entry() map[string]any {
 }
 
 func ResolveMCPInvocation(rootDir, binaryPath string) MCPInvocation {
-	if hasToolDirective(rootDir) {
+	if HasToolDirective(rootDir) {
 		return MCPInvocation{Command: "go", Args: []string{"tool", "go-boost", "mcp"}, Portable: true, viaGoTool: true}
 	}
 	if onPath("go-boost") {
@@ -298,7 +298,7 @@ func ResolveMCPInvocation(rootDir, binaryPath string) MCPInvocation {
 	return MCPInvocation{Command: binaryPath, Args: []string{"mcp"}}
 }
 
-func hasToolDirective(rootDir string) bool {
+func HasToolDirective(rootDir string) bool {
 	data, err := os.ReadFile(filepath.Join(rootDir, "go.mod"))
 	if err != nil {
 		return false
