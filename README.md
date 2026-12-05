@@ -33,7 +33,7 @@ go get -tool github.com/wahyunoerr/go-boost/v2/cmd/go-boost@latest
 go tool go-boost init
 ```
 
-> ⭐ **Support Open Source:** If `go-boost` accelerates your Go development workflow, please give it a star on GitHub to help other Go developers discover it!
+> ⭐ **Support Open Source:** If `go-boost` accelerates your Go development workflow, please give it a star on GitHub to help other Go developers discover it! You can also buy the maintainer a coffee through [GitHub Sponsors](https://github.com/sponsors/wahyunoerr).
 
 > [!TIP]
 > ### Everything is included
@@ -65,6 +65,7 @@ go tool go-boost init
   - [Zed Editor](#6-zed-editor)
 - [CLI Commands Reference](#cli-commands-reference)
 - [Context Architecture: Guidelines and Skills](#context-architecture-guidelines-and-skills)
+- [Support](#support)
 - [License](#license)
 
 ---
@@ -907,6 +908,15 @@ Stored in `AGENTS.md`, `CLAUDE.md`, and `.cursorrules`. Covers baseline rules:
 `go-boost init` installs these Agent Skills into `.claude/skills/`, and the assistant loads each one only when it is relevant: `go-error-handling`, `go-table-tests`, `go-concurrency-safety`, `go-clean-architecture` (Clean or Hexagonal Architecture projects only), and `go-boost-pro`, the orchestration protocol for all 21 tools with its concurrency, clean architecture, and security and schema reference playbooks.
 
 To add your own, place a skill folder at `.ai/skills/<name>/SKILL.md` and run `go-boost init` or `go-boost update`. A custom skill with the same name replaces the bundled `SKILL.md`; reference files ship only with the bundled skills.
+
+---
+
+## Support
+
+go-boost is free and MIT licensed, with no paid tier. If it saves you time, you can support its development:
+
+- Star the repository on [GitHub](https://github.com/wahyunoerr/go-boost) so other Go developers can find it.
+- Buy the maintainer a coffee through [GitHub Sponsors](https://github.com/sponsors/wahyunoerr).
 
 ---
 

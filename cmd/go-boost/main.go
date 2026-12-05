@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	Version = "2.5.0"
+	Version = "2.5.1"
 	Banner  = `
    ____ _       ____                  _   
   / ___/___    | __ )  ___   ___  ___| |_ 
@@ -258,6 +258,8 @@ func runInit() int {
 	fmt.Println("\n🚀 Run 'go-boost status' anytime to inspect project health.")
 	fmt.Println("\n⭐ If go-boost accelerates your Go AI workflow, please star on GitHub:")
 	fmt.Println("   https://github.com/wahyunoerr/go-boost")
+	fmt.Println("\n☕ Want to buy the maintainer a coffee? Sponsor go-boost:")
+	fmt.Println("   https://github.com/sponsors/wahyunoerr")
 	return exitOK
 }
 

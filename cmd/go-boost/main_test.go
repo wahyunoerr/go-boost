@@ -95,6 +95,49 @@ func TestInitRefusesOutsideAGoModule(t *testing.T) {
 	}
 }
 
+const sponsorsURL = "https://github.com/sponsors/wahyunoerr"
+
+func TestInitOutputInvitesSponsorship(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "go.mod"), "module example.com/app\n\ngo 1.22\n")
+
+	if out := runCLI(t, dir, nil, "init"); !strings.Contains(out, sponsorsURL) {
+		t.Errorf("init output does not point at %s:\n%s", sponsorsURL, out)
+	}
+}
+
+func TestFundingFileUsesOnlyDocumentedPlatforms(t *testing.T) {
+	documented := map[string]bool{
+		"github": true, "patreon": true, "open_collective": true, "ko_fi": true, "tidelift": true,
+		"community_bridge": true, "liberapay": true, "issuehunt": true, "polar": true,
+		"buy_me_a_coffee": true, "thanks_dev": true, "custom": true,
+	}
+
+	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "FUNDING.yml"))
+	if err != nil {
+		t.Fatalf("the repository needs .github/FUNDING.yml for the GitHub Sponsor button: %v", err)
+	}
+
+	sponsorsAccount := ""
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		key, value, found := strings.Cut(line, ":")
+		if !found || !documented[strings.TrimSpace(key)] {
+			t.Errorf("FUNDING.yml line %q does not use a platform key from GitHub's documentation", line)
+			continue
+		}
+		if strings.TrimSpace(key) == "github" {
+			sponsorsAccount = strings.TrimSpace(value)
+		}
+	}
+	if sponsorsAccount != "wahyunoerr" {
+		t.Errorf("FUNDING.yml must list the GitHub Sponsors account wahyunoerr, got %q", sponsorsAccount)
+	}
+}
+
 func TestInitOutputAdvertisesNothingPaid(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "go.mod"), "module example.com/app\n\ngo 1.22\n")
